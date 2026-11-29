@@ -17,6 +17,9 @@ same PR. Every watcher on a GitHub account shares one rate limit.
 
 Find the forge with `git remote get-url origin`.
 
+On Windows, run either script as `python -X utf8 <absolute path>`. `bb-pr-wait` runs
+`bb-api` through the Git Bash that ships with Git for Windows.
+
 ### In T3 Code: `watch_pull_request`
 
 Handle the existing checks and comments first. Then call

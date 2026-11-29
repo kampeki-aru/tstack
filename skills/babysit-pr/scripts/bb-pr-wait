@@ -61,7 +61,11 @@ started late is not left waiting.
 from __future__ import annotations
 
 import argparse
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+    import msvcrt
 import json
 import os
 import re
@@ -81,6 +85,8 @@ STATE_DIR = Path.home() / ".local" / "state" / "bb-pr-wait"
 STALE_STATE_SECONDS = 6 * 3600
 MAX_FAILED_POLLS = 10
 BB_API_TIMEOUT_SECONDS = 60
+# On Windows a killed Git Bash can leave curl holding the pipes, so curl stops first.
+CURL_LIMIT = ["--max-time", str(BB_API_TIMEOUT_SECONDS - 10)] if os.name == "nt" else []
 # Statuses that all finished and stayed unchanged this long count as settled
 # without waiting for a second identical poll.
 SETTLE_SECONDS = 60
@@ -114,14 +120,24 @@ def fail(message: str, code: int = 2) -> NoReturn:
     sys.exit(code)
 
 
-def bb_api_path() -> str:
+def bb_api_command() -> list[str]:
+    """How to run bb-api. It is a bash script, so on Windows it runs through
+    Git Bash (found next to git.exe), not WSL's bash."""
     found = shutil.which("bb-api") or str(Path.home() / ".local" / "bin" / "bb-api")
-    if not os.access(found, os.X_OK):
+    if not os.path.isfile(found):
         fail("bb-api not found on PATH or in ~/.local/bin")
-    return found
+    if os.name != "nt":
+        if not os.access(found, os.X_OK):
+            fail(f"{found} is not executable")
+        return [found]
+    git = shutil.which("git")
+    bash = Path(git).resolve().parents[1] / "bin" / "bash.exe" if git else None
+    if bash is None or not bash.is_file():
+        fail("bb-api needs Git Bash on Windows: bash.exe not found next to git.exe")
+    return [str(bash), found]
 
 
-BB_API = ""
+BB_API: list[str] = []
 
 
 def error_message(proc: subprocess.CompletedProcess[str]) -> str:
@@ -140,9 +156,9 @@ def bb(target: str) -> Json:
     delay: float | None = None
     for attempt in range(5):
         try:
-            proc = subprocess.run([BB_API, target], capture_output=True, text=True, timeout=BB_API_TIMEOUT_SECONDS)
+            proc = subprocess.run([*BB_API, target, *CURL_LIMIT], capture_output=True, text=True, timeout=BB_API_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
-            proc = subprocess.CompletedProcess([BB_API, target], 124, "", f"bb-api timed out after {BB_API_TIMEOUT_SECONDS}s")
+            proc = subprocess.CompletedProcess([*BB_API, target], 124, "", f"bb-api timed out after {BB_API_TIMEOUT_SECONDS}s")
         if proc.returncode == 0:
             try:
                 return json.loads(proc.stdout)
@@ -236,18 +252,37 @@ def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
     return repo, pr
 
 
+
+LOCK_OFFSET = 1 << 30
+
+
+def try_lock(handle: Any) -> bool:
+    """Take an exclusive, non-blocking lock on an open file. On Windows it locks
+    one byte far past the end, so other processes can still read the pid."""
+    if fcntl is not None:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+    os.lseek(handle.fileno(), LOCK_OFFSET, os.SEEK_SET)
+    try:
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        return False
+    return True
+
+
 def lock(repo: str, pr: int) -> Any:
     """Hold a per-PR lock for the life of the process. The OS drops it on exit."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     handle = open(STATE_DIR / f"{repo.replace('/', '__')}__{pr}.lock", "a+")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    if not try_lock(handle):
         handle.seek(0)
         pid = handle.read().strip() or "unknown"
         fail(
             f"pid {pid} already watches {repo}#{pr}, so this watcher exits to avoid "
-            f"duplicate events. If no events reach you from it, run `kill {pid}` and start again."
+            f"duplicate events. If no events reach you from it, stop process {pid} and start again."
         )
     handle.seek(0)
     handle.truncate()
@@ -606,7 +641,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.approvals < 0:
         fail("--approvals must be 0 or more")
-    BB_API = bb_api_path()
+    BB_API = bb_api_command()
     repo, pr = parse_target(args.pr, args.repo)
     _lock = lock(repo, pr)
     Watcher(repo, pr, args.until, max(args.interval, 10), args.approvals).run()
