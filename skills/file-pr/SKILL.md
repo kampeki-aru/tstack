@@ -7,7 +7,14 @@ description: File a concise pull request. Use when the user asks to file, open, 
 
 Before filing, check whether a PR for this branch already exists. Review the
 diff locally against the base branch (usually `origin/main`) to make sure its
-contents match the goal.
+contents match the goal. When the user's instructions require a review loop
+before a PR, run the `sol-loop` skill first and file only once Sol has
+nothing left.
+
+Find the forge with `git remote get-url origin`. On Bitbucket, use `bb-api`
+(see the `bitbucket` skill): look up an existing PR with
+`pullrequests?q=source.branch.name="<branch>"`, and create one with
+`bb-api POST .../pullrequests` and `close_source_branch: true`.
 
 PR titles usually become commit messages, so follow the repository's title
 conventions. Look at recently merged PRs and Git history for examples. Prefer a
@@ -33,7 +40,8 @@ GOOD
 
 > ✅ My "new worktree" default was ignored when starting new threads on existing worktrees. Super unintuitive. Now your preferences always apply.
 
-End the description with the public model name and harness that made the
+End the description with the attribution line the user's instructions or
+harness specify. Otherwise use the public model name and harness that made the
 changes, for example `Created with <model> in <harness>.` Include subagent
 models that wrote part of the change. Use the model name the harness reports.
 If model identity is unavailable, name the harness without guessing a model.
@@ -41,10 +49,14 @@ If model identity is unavailable, name the harness without guessing a model.
 Before submission, check the title, description, quotes, and attachments for
 secrets and private details.
 
-Open a real PR rather than a draft so review bots run. If `gh pr create` fails
+Open a real PR rather than a draft so review bots run (Bitbucket pipeline
+reviewers usually skip drafts too). If `gh pr create` fails
 because the GraphQL rate limit is used up, open it through REST with
 `gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F body=@<file>`. If the user also asked
 to babysit it, continue with the `babysit-pr` skill.
+
+If the user's instructions move a tracker ticket when a PR is filed, do it
+right after filing.
 
 Do not post a follow-up PR comment unless it serves the user's request. When a
 comment is needed, use the `leaving-pr-comments` skill.

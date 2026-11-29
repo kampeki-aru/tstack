@@ -1,6 +1,6 @@
 ---
 name: leaving-pr-comments
-description: Use whenever leaving comments on GitHub.
+description: Use whenever leaving comments on GitHub or Bitbucket.
 ---
 
 # Leaving PR Comments
@@ -17,6 +17,14 @@ Actual comment starts here.
 
 Use the verified public name of the model that wrote the comment, and the
 user's name or GitHub login.
+
+Bitbucket does not render GitHub callouts. There, use a plain quote line:
+
+```md
+> 🤖 **<model> responding on behalf of <user>**
+
+Actual comment starts here.
+```
 
 If the harness does not expose a model name, use the harness name. Do not guess.
 
@@ -40,5 +48,5 @@ Write the comment itself in a direct style:
 - Distinguish verified facts from judgment.
 
 Preview the final Markdown before posting so quoting and blank lines render as
-shown. After posting, verify that GitHub returned the comment or review URL.
+shown. After posting, verify that the forge returned the comment or review URL.
 Resolve a review thread only after its response was posted successfully.

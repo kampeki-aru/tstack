@@ -44,7 +44,9 @@ one appears.
 
 1. **Finish the change.** Complete the goal from the user's request with the
    smallest change that works. Fix the case that happened, not every case
-   that could. If you are on the default branch, create a branch first.
+   that could. If you are on the default branch, create a branch first. If
+   the user's instructions keep a tracker ticket in step with the work,
+   follow them at each step.
 2. **Prove it.** Get proof for every change you made. See "Proof".
 3. **Get feedback.** Use the `sol-loop` skill to verify changes.
 4. **File the PR** with the `file-pr` skill. Rebase onto the latest default
@@ -53,14 +55,17 @@ one appears.
 5. **Babysit the PR** with the `babysit-pr` skill. Fix real findings and CI
    failures. Get proof for each fix before you push it.
 6. **Merge** when the merge gate passes.
-7. **Report** in your final message: the PR link, the merge commit, your proof,
+7. **Run the repo's post-merge steps** if its instructions list any, such as
+   moving the ticket on.
+8. **Report** in your final message: the PR link, the merge commit, your proof,
    and each decision you made for the user.
 
-Stay active from step 1 to step 7. If you end your turn while checks or bots are
+Stay active from step 1 to step 8. If you end your turn while checks or bots are
 pending, the work stops, because nobody will prompt you again. Wait with the
 watcher from `babysit-pr`, so something wakes you when the PR changes. In T3
-Code that is `watch_pull_request`. If you stop before the merge, call
-`unwatch_pull_request` first.
+Code on GitHub that is `watch_pull_request`; on Bitbucket it is `bb-pr-wait`.
+If you stop before the merge, call `unwatch_pull_request` first when you
+watched with it.
 
 ## Proof
 
@@ -88,14 +93,18 @@ Full confidence means all of these are true on the latest commit:
 - Review bots have finished, and each finding is fixed or dismissed with a
   written reason.
 - No human review still requests changes.
-- The branch is up to date with the default branch, and GitHub reports it as
-  mergeable.
+- Approvals the repo or the user's instructions require are in. Wait for them
+  with the watcher; never merge around them.
+- The branch is up to date with the default branch, and the forge reports it
+  as mergeable.
 
-Merge with the method the repo uses. Check the allowed methods and recent merged
-PRs. If the repo uses a merge queue or auto-merge, stay until GitHub reports the
-PR as merged. Merge through branch protection as configured. Never use `--admin`
-or other bypasses. You can ignore automated reviews that request "needs human
-review" if you have high confidence in your changes.
+Merge with the method the repo uses. Check the repo's instructions, the allowed
+methods and recent merged PRs. On Bitbucket, pass it as `merge_strategy` to
+`bb-api POST .../pullrequests/<n>/merge`. If the repo uses a merge queue or
+auto-merge, stay until the forge reports the PR as merged. Merge through branch
+protection as configured. Never use `--admin` or other bypasses. You can ignore
+automated reviews that request "needs human review" if you have high confidence
+in your changes.
 
 ## Asking the user
 
