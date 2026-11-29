@@ -1,6 +1,6 @@
 ---
 name: sol-loop
-description: Use when the user says "sol loop".
+description: Use when the user says "sol loop", "GPT loop" or "review loop". Also run it before filing a PR or pushing to one when the user's instructions require a review loop first.
 ---
 
 # sol-loop
@@ -12,15 +12,13 @@ your code in a loop.
 Make the most minimal possible changes to appease the Sol reviewers. Be careful
 of scope creep and don't be scared to push back.
 
-## Budget
+## Rounds
 
-- Default: 3 rounds total. Round 1 is full. Later rounds check only
-  changed code and open findings.
-- Extend to 5 only for security, permissions, auth, data loss, or
-  state/concurrency, while a blocker or should stays open with evidence. Or when
-  the user asks.
-- Stop early if a round returns only nits. Declined nits and comment,
-  doc, or format-only fixes need no new round.
+- No fixed round cap: loop until Sol approves. Round 1 is full. Later rounds
+  check only changed code and open findings.
+- A round that returns only nits counts as approval. Declined nits and
+  comment, doc, or format-only fixes need no new round.
+- An item still disputed after two replies goes to the user (see 5).
 - One reviewer only. Sol must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
 
@@ -32,8 +30,10 @@ Otherwise stop and ask.
 
 Find the base after `git fetch origin`:
 
-- PR: `gh pr view <n> --json baseRefName,headRefOid`. Check out the branch
-  only if clean. Confirm `HEAD` is the PR head, or ahead only by this
+- PR: `gh pr view <n> --json baseRefName,headRefOid` on GitHub. On
+  Bitbucket, `bb-api /repositories/<ws>/<repo>/pullrequests/<n>` gives
+  `.destination.branch.name` and `.source.commit.hash` (short; resolve it
+  with `git rev-parse`). Check out the branch only if clean. Confirm `HEAD` is the PR head, or ahead only by this
   change. Base: `git merge-base HEAD origin/<baseRefName>`.
 - Local: `git merge-base HEAD origin/<default-branch>`. No remote: a base
   the user names, or `HEAD` for uncommitted changes only.
@@ -46,7 +46,8 @@ missing or pre-failing checks in the brief.
 ## 2. Start Sol
 
 In T3, call `orchestrator_capabilities`. Pick the latest Sol unless the user
-named a version. Do not hardcode an ID. Record provider, model, and effort
+named a version, at high reasoning effort unless the user's instructions say
+otherwise. Do not hardcode an ID. Record provider, model, and effort
 only if exposed. Use `delegate_task` every round (`role: "review"`,
 `mode: "async"`). Save `taskId`. New `clientRequestId` per round.
 `childThreadId` is storage, not the next target. Do not use
@@ -93,8 +94,8 @@ review grew the diff, cut first. Do not agree just to end the loop.
 
 ## 4. Next round
 
-Start one only if budget remains and a blocker or should is open, behavior code
-changed, or approval does not cover the current behavior diff. Use a fresh
+Start one only if a blocker or should is open, behavior code changed, or
+approval does not cover the current behavior diff. Use a fresh
 `delegate_task` in T3, or follow up the saved native ID. Send the round 1 brief,
 the ledger (`fixed:` / `disagree:` / `declined:` + evidence), the same base
 diff, and the change since last round. Tell Sol: open ids and changed code only.
@@ -103,9 +104,8 @@ Mark each old id `resolved` or `still open: <reason>`.
 ## 5. Stop and ship
 
 Agreed: APPROVE on the current behavior diff, no blocker or should open,
-no concern of your own. Stuck: an item stays disputed after two replies,
-or budget ends. Show both sides in 2-3 lines each. The user decides.
-Budget end is not approval.
+no concern of your own. Stuck: an item stays disputed after two replies.
+Show both sides in 2-3 lines each. The user decides.
 
 Do not push during the loop. Push after agreement only if the user asked
 to push, ship, or update the PR. If you push to a PR, add above the model
