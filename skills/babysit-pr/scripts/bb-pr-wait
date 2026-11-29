@@ -1,0 +1,619 @@
+#!/usr/bin/env python3
+"""bb-pr-wait: watch one Bitbucket Cloud pull request and print one line per real event.
+
+  bb-pr-wait <pr> [--repo workspace/slug] [--until ready|green|any-change]
+             [--approvals 1] [--interval 30]
+
+<pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
+from `git remote get-url origin`. Stdout carries only events, one line each, so
+a monitor (Claude Code's Monitor tool) wakes the agent once per real event.
+Progress and errors that do not end the run go to stderr. Every API call goes
+through bb-api and only reads.
+
+--until
+  green       every commit status on the current head is SUCCESSFUL, and at
+              least one exists
+  ready       green, at least --approvals approvals (default 1) from people
+              other than the PR author, no changes requested, the head contains
+              the destination head, not a draft, and every required Bitbucket
+              merge check PASSED on this poll (default)
+  any-change  stop after the first poll that prints an event, including [ready]
+
+Exit codes
+  0  the --until condition is met, or the PR merged
+  1  the condition cannot be met without action: a status failed or stopped,
+     the branch conflicts with its destination, the PR was declined or
+     superseded, `ready` is blocked by changes requested or by a head that is
+     behind the destination (squash fast-forward merges refuse it), `ready`
+     cannot read the merge checks, or Bitbucket stayed unreachable
+  2  bad arguments, unknown PR, or another bb-pr-wait already watches this PR
+
+Events (each line reads "#<pr> [tag] text")
+  status-failed       a commit status on the head failed or stopped (name, link)
+  statuses-green      every status on the head finished successful (one line)
+  comment             a new top-level, inline (path:line) or reply comment from
+                      someone other than the bb-api user
+  ai-review           the same, from AI Code Review or Bitbucket Pipelines
+  approved, changes-requested, approval-withdrawn, changes-cleared
+  push                the PR head commit changed
+  behind              the destination moved and the head no longer contains it,
+                      with the PR files the missing commits also touch
+  conflict            Bitbucket reports a merge conflict with the destination
+  merge-check         (ready) a required merge check other than builds and
+                      conflicts did not pass, e.g. an approval or AQA check;
+                      the watcher keeps waiting for a human to satisfy it
+  draft               (ready) the PR is a draft, so it never counts as ready
+  merged, declined, superseded
+The final line of a green or ready exit is tagged green or ready. A status
+that fails again, or recovers, after a rerun on the same commit is a new event.
+
+Comment edits are never events, and deleted or pending (draft) comments are
+skipped.
+
+State lives in ~/.local/state/bb-pr-wait/. A lock makes a second watcher for
+the same PR exit at once. A state file lets a restarted watcher report what
+arrived while no watcher ran. The first run for a PR records existing comments,
+approvals and the head without reporting them, but still reports conditions
+that already hold (failed statuses, all green, behind, conflict), so a watcher
+started late is not left waiting.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Iterator, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, NoReturn
+
+AI_REVIEWERS = ("AI Code Review", "Bitbucket Pipelines")
+STATE_DIR = Path.home() / ".local" / "state" / "bb-pr-wait"
+# A state file older than this describes an old session. Start a fresh baseline
+# instead of replaying hours of comments as new events.
+STALE_STATE_SECONDS = 6 * 3600
+MAX_FAILED_POLLS = 10
+BB_API_TIMEOUT_SECONDS = 60
+# Statuses that all finished and stayed unchanged this long count as settled
+# without waiting for a second identical poll.
+SETTLE_SECONDS = 60
+DIFFSTAT_MAX_PAGES = 4
+FAILED = ("FAILED", "STOPPED")
+CONFLICT_STATUSES = ("merge conflict", "local deleted", "remote deleted")
+TRANSIENT = re.compile(
+    r"error: (5\d\d|429)|timed? ?out|connection (reset|refused)|could not resolve host|"
+    r"empty reply|SSL|TLS|recv failure|failed to connect",
+    re.IGNORECASE,
+)
+RATE_LIMITED = re.compile(r"error: 429")
+
+Json = dict[str, Any]
+
+
+class BbError(Exception):
+    def __init__(self, message: str, transient: bool, status: int | None = None) -> None:
+        super().__init__(message)
+        self.transient = transient
+        self.status = status
+
+
+def log(message: str) -> None:
+    print(f"bb-pr-wait: {message}", file=sys.stderr, flush=True)
+
+
+def fail(message: str, code: int = 2) -> NoReturn:
+    # Fatal messages go to stdout so a monitor shows the agent why it stopped.
+    print(f"bb-pr-wait: {message}", flush=True)
+    sys.exit(code)
+
+
+def bb_api_path() -> str:
+    found = shutil.which("bb-api") or str(Path.home() / ".local" / "bin" / "bb-api")
+    if not os.access(found, os.X_OK):
+        fail("bb-api not found on PATH or in ~/.local/bin")
+    return found
+
+
+BB_API = ""
+
+
+def error_message(proc: subprocess.CompletedProcess[str]) -> str:
+    try:
+        detail = json.loads(proc.stdout)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        detail = ""
+    lines = proc.stderr.strip().splitlines()
+    head = lines[-1] if lines else f"bb-api exited {proc.returncode}"
+    return f"{head}{': ' + detail if detail else ''}"
+
+
+def bb(target: str) -> Json:
+    """GET one API path or URL through bb-api. Retries transient failures (HTTP 5xx
+    or 429, network) with backoff; rate limits back off longer."""
+    delay: float | None = None
+    for attempt in range(5):
+        try:
+            proc = subprocess.run([BB_API, target], capture_output=True, text=True, timeout=BB_API_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc = subprocess.CompletedProcess([BB_API, target], 124, "", f"bb-api timed out after {BB_API_TIMEOUT_SECONDS}s")
+        if proc.returncode == 0:
+            try:
+                return json.loads(proc.stdout)
+            except ValueError as error:
+                raise BbError(f"{target}: response is not JSON ({error})", True) from error
+        message = error_message(proc)
+        status_match = re.search(r"error: (\d{3})", proc.stderr)
+        status = int(status_match.group(1)) if status_match else None
+        transient = bool(TRANSIENT.search(proc.stderr))
+        if not transient or attempt == 4:
+            raise BbError(message, transient, status)
+        delay = delay * 2 if delay else (30 if RATE_LIMITED.search(proc.stderr) else 2)
+        log(f"{target}: {message}; retry in {delay:.0f}s")
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def paged(target: str, max_pages: int = 50) -> Iterator[Json]:
+    """Every value of a paginated list, following `next`. Raises OverflowError
+    when the list has more than max_pages pages."""
+    url: str | None = target
+    for _ in range(max_pages):
+        page = bb(url or "")
+        yield from page.get("values", [])
+        url = page.get("next")
+        if not url:
+            return
+    raise OverflowError(target)
+
+
+def snippet(raw: str, limit: int = 120) -> str:
+    text = re.sub(r"\*\*|`", "", raw or "")
+    text = re.sub(r"(?m)^\s*(?:#+|>)\s*", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def plural(count: int | str, word: str, many: str = "") -> str:
+    return f"{count} {word if str(count) == '1' else many or word + 's'}"
+
+
+def parse_time(stamp: str) -> float:
+    try:
+        return datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return datetime.now(timezone.utc).timestamp()
+
+
+def repo_from_origin() -> str | None:
+    try:
+        url = subprocess.run(
+            ["git", "remote", "get-url", "origin"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    match = re.fullmatch(
+        r"(?:git@bitbucket\.org:|(?:ssh|https?)://(?:[^@/\s]+@)?bitbucket\.org[:/])"
+        r"([^/\s]+)/([^/\s]+?)(?:\.git)?/?",
+        url,
+    )
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+
+def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
+    if raw is None or not raw.strip():
+        fail("missing PR number. Did a variable expand to nothing? Usage: bb-pr-wait <pr> [--repo workspace/slug]")
+    url = re.fullmatch(
+        r"https?://(?:[^@/\s]+@)?bitbucket\.org/([^/\s]+/[^/\s]+)/pull-requests/(\d+)(?:[/?#]\S*)?", raw.strip()
+    )
+    number = re.fullmatch(r"#?(\d+)", raw.strip())
+    if url:
+        repo = repo or url.group(1)
+        pr = int(url.group(2))
+    elif number:
+        pr = int(number.group(1))
+    else:
+        fail(f"'{raw}' is not a PR number or Bitbucket PR URL")
+    if pr <= 0:
+        fail(f"'{raw}' is not a valid PR number")
+    if not repo:
+        repo = repo_from_origin()
+        if not repo:
+            fail("no --repo given and `git remote get-url origin` is not a bitbucket.org remote")
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        fail(f"'{repo}' is not workspace/slug")
+    try:
+        bb(f"/repositories/{repo}/pullrequests/{pr}?fields=id")
+    except BbError as error:
+        if not error.transient:  # a transient failure is retried by the poll loop
+            fail(f"cannot read {repo}#{pr}: {error}")
+    return repo, pr
+
+
+def lock(repo: str, pr: int) -> Any:
+    """Hold a per-PR lock for the life of the process. The OS drops it on exit."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    handle = open(STATE_DIR / f"{repo.replace('/', '__')}__{pr}.lock", "a+")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.seek(0)
+        pid = handle.read().strip() or "unknown"
+        fail(
+            f"pid {pid} already watches {repo}#{pr}, so this watcher exits to avoid "
+            f"duplicate events. If no events reach you from it, run `kill {pid}` and start again."
+        )
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
+    return handle
+
+
+class Watcher:
+    def __init__(self, repo: str, pr: int, until: str, interval: int, approvals: int = 1) -> None:
+        self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
+        self.approvals = approvals
+        self.api = f"/repositories/{repo}"
+        self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
+        state = self.load()
+        # First run for this PR: record existing comments and reviews silently.
+        self.baseline = state is None
+        self.state: Json = state or {"reported": [], "head": None, "participants": {}}
+        self.reported: set[str] = set(self.state["reported"])
+        self.printed: set[str] = set()
+        self.events = 0
+        self.me: str | None = None
+        self.prev_snapshot: list[tuple[str, str]] | None = None
+        self.comments_key: tuple[Any, Any] | None = None
+        self.pair_cache: dict[tuple[str, str], Json] = {}
+
+    def load(self) -> Json | None:
+        try:
+            if time.time() - self.path.stat().st_mtime > STALE_STATE_SECONDS:
+                return None
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def save(self) -> None:
+        self.state["reported"] = sorted(self.reported)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state))
+        tmp.replace(self.path)
+
+    def say(self, tag: str, text: str) -> None:
+        line = f"#{self.pr} [{tag}] {text}"
+        if line not in self.printed:
+            self.printed.add(line)
+            print(line, flush=True)
+
+    def news(self, key: str | None, tag: str, text: str) -> None:
+        """Print something that happened, once per PR across restarts. The first
+        run records it without printing."""
+        if key is not None:
+            if key in self.reported:
+                return
+            self.reported.add(key)
+        if not self.baseline:
+            self.events += 1
+            self.say(tag, text)
+
+    def condition(self, key: str, tag: str, text: str) -> None:
+        """Print a state that holds now, once per PR across restarts, including on
+        the first run."""
+        if key in self.reported:
+            return
+        self.reported.add(key)
+        self.events += 1
+        self.say(tag, text)
+
+    def finish(self, code: int, lines: Sequence[tuple[str, str]] = ()) -> NoReturn:
+        for tag, text in lines:
+            self.say(tag, text)
+        self.save()
+        sys.exit(code)
+
+    def fetch_statuses(self, head: str) -> dict[str, Json]:
+        """Commit statuses on the head, one per key (Bitbucket replaces a status
+        with the same key, so the newest wins)."""
+        statuses: dict[str, Json] = {}
+        for row in paged(f"{self.api}/commit/{head}/statuses?pagelen=100"):
+            current = statuses.get(row["key"])
+            if current is None or row.get("updated_on", "") > current.get("updated_on", ""):
+                statuses[row["key"]] = row
+        return statuses
+
+    def scan_comments(self, pr: Json) -> None:
+        key = (pr.get("comment_count"), pr.get("updated_on"))
+        if key == self.comments_key:
+            return
+        for comment in paged(f"{self.api}/pullrequests/{self.pr}/comments?pagelen=100"):
+            user = comment.get("user") or {}
+            if comment.get("deleted") or comment.get("pending") or user.get("uuid") == self.me:
+                continue
+            name = user.get("display_name") or user.get("nickname") or "unknown"
+            inline = comment.get("inline") or {}
+            line = inline.get("to") or inline.get("from")
+            where = f" on {inline.get('path')}{':' + str(line) if line else ''}" if inline else ""
+            kind = "reply" if comment.get("parent") else "inline comment" if inline else "comment"
+            link = ((comment.get("links") or {}).get("html") or {}).get("href", "")
+            tag = "ai-review" if name in AI_REVIEWERS else "comment"
+            text = f"{kind} from {name}{where}: {snippet((comment.get('content') or {}).get('raw', ''))} {link}"
+            self.news(f"c:{comment['id']}", tag, text.rstrip())
+        self.comments_key = key
+
+    def scan_participants(self, pr: Json) -> tuple[list[str], list[str]]:
+        """Report review changes since the last poll; return approvers other than
+        the PR author and the participants requesting changes."""
+        prev: dict[str, list[str]] = self.state["participants"]
+        now: dict[str, list[str]] = {}
+        for participant in pr.get("participants", []):
+            user = participant.get("user") or {}
+            review = "approved" if participant.get("approved") else participant.get("state") or ""
+            if review in ("approved", "changes_requested") and user.get("uuid"):
+                now[user["uuid"]] = [review, user.get("display_name") or "someone"]
+        for uuid in sorted(set(prev) | set(now)):
+            old = prev.get(uuid, [None, ""])
+            new = now.get(uuid, [None, old[1]])
+            if old[0] == new[0] or uuid == self.me:
+                continue
+            who = new[1]
+            if new[0] == "approved":
+                self.news(None, "approved", f"approved by {who}")
+            elif new[0] == "changes_requested":
+                self.news(None, "changes-requested", f"changes requested by {who}")
+            elif old[0] == "approved":
+                self.news(None, "approval-withdrawn", f"{who} withdrew their approval")
+            else:
+                self.news(None, "changes-cleared", f"{who} withdrew their change request")
+        self.state["participants"] = now
+        author = (pr.get("author") or {}).get("uuid")
+        approvers = sorted(name for uuid, (review, name) in now.items() if review == "approved" and uuid != author)
+        requesters = sorted(name for review, name in now.values() if review == "changes_requested")
+        return approvers, requesters
+
+    def pair_info(self, pr: Json, head: str, dest: str) -> Json:
+        """Facts that depend only on the head and destination commits, fetched once
+        per pair: the PR's files, conflict statuses in its diffstat, and how far
+        behind it is."""
+        pair = (head, dest)
+        info = self.pair_cache.get(pair)
+        if info is None:
+            info = {"files": None, "diff_conflicts": [], "behind": "0"}
+            try:
+                diffstat = list(paged(f"{pr['links']['diffstat']['href']}&pagelen=500", DIFFSTAT_MAX_PAGES))
+                info["files"] = {(d.get("new") or d.get("old") or {}).get("path") for d in diffstat}
+                info["diff_conflicts"] = sorted(
+                    (d.get("new") or d.get("old") or {}).get("path", "?")
+                    for d in diffstat
+                    if d.get("status") in CONFLICT_STATUSES
+                )
+            except (OverflowError, KeyError):
+                log("PR diffstat too large or missing; file overlap and diffstat conflicts not checked")
+            page = bb(f"{self.api}/commits/{dest}?exclude={head}&pagelen=100&fields=next,values.hash")
+            info["behind"] = f"{len(page.get('values', []))}{'+' if page.get('next') else ''}"
+            if page.get("values"):
+                info["overlap"] = self.overlap(info["files"], head, dest)
+            self.pair_cache = {pair: info}
+        return info
+
+    def overlap(self, pr_files: set[str] | None, head: str, dest: str) -> str:
+        """Which PR files the destination commits missing from the head also touch."""
+        if pr_files is None:
+            return "overlap with this PR's files not checked"
+        try:
+            moved = {
+                (d.get("new") or d.get("old") or {}).get("path")
+                for d in paged(
+                    f"{self.api}/diffstat/{dest}..{head}?topic=true&pagelen=500&fields=next,values.old.path,values.new.path",
+                    DIFFSTAT_MAX_PAGES,
+                )
+            }
+        except OverflowError:
+            return "too many changed files to check overlap with this PR"
+        touched = sorted(pr_files & moved)
+        if not touched:
+            return "they touch none of this PR's files"
+        more = f" and {len(touched) - 5} more" if len(touched) > 5 else ""
+        return f"they also touch {plural(len(touched), 'file')} of this PR: {', '.join(touched[:5])}{more}"
+
+    def merge_checks(self) -> tuple[list[Json] | None, str]:
+        """The PR's merge checks, as the Bitbucket UI reads them (undocumented
+        endpoint). Returns (None, reason) when they cannot be read."""
+        try:
+            return bb(f"{self.api}/pullrequests/{self.pr}/mergeability/checks").get("values", []), ""
+        except BbError as error:
+            if error.transient:
+                raise
+            return None, str(error)
+
+    def settled(self, statuses: dict[str, Json]) -> bool:
+        """Statuses appear a few seconds after a push. Two identical polls in a row,
+        or all finished with no change for a minute, guard against calling a
+        half-registered set finished."""
+        snapshot = sorted((key, s["state"]) for key, s in statuses.items())
+        stable = snapshot == self.prev_snapshot
+        self.prev_snapshot = snapshot
+        newest = max((parse_time(s.get("updated_on", "")) for s in statuses.values()), default=time.time())
+        return stable or time.time() - newest > SETTLE_SECONDS
+
+    def report_merge_checks(self, checks: list[Json], head: str, dest: str) -> bool:
+        """Report required merge checks that failed, other than failed or running
+        builds (statuses cover them), conflicts and PR state; return whether any
+        required check has not PASSED or no Git check has PASSED."""
+        blocking = False
+        for check in checks:
+            if not check.get("required") or check.get("status") == "PASSED":
+                continue
+            blocking = True
+            kind = (check.get("check") or {}).get("kind") or ""
+            if check.get("status") != "FAILED" or kind in ("failed_builds", "in_progress_builds") or check.get("type") in (
+                "git_mergeability_check", "pullrequest_state_check"
+            ):
+                continue
+            label = (check.get("check") or {}).get("name") or kind or check.get("type", "merge check")
+            detail = check.get("message") or ", ".join(
+                f"{part} {json.dumps(check[part], separators=(',', ':'))}" for part in ("requirement", "observed") if check.get(part)
+            )
+            text = f"merge check not passed on {head[:7]}: {label}{': ' + detail if detail else ''}"
+            self.condition(f"mc:{head}:{dest}:{label}:{detail}", "merge-check", text)
+        git_passed = any(c.get("type") == "git_mergeability_check" and c.get("status") == "PASSED" for c in checks)
+        return blocking or not git_passed
+
+    def poll(self) -> None:
+        if self.me is None:
+            self.me = bb("/user?fields=uuid,display_name").get("uuid")
+        pr = bb(f"{self.api}/pullrequests/{self.pr}")
+        url = pr["links"]["html"]["href"]
+        if pr["state"] == "MERGED":
+            merge = (pr.get("merge_commit") or {}).get("hash", "")
+            self.finish(0, [("merged", f"merged{' as ' + merge[:7] if merge else ''}: {url}")])
+        if pr["state"] in ("DECLINED", "SUPERSEDED"):
+            self.finish(1, [(pr["state"].lower(), f"{pr['state'].lower()}: {url}")])
+
+        head = pr["source"]["commit"]["hash"]
+        dest = pr["destination"]["commit"]["hash"]
+        dest_branch = pr["destination"]["branch"]["name"]
+        short = head[:7]
+        if self.comments_key is None:
+            log(f"watching {self.repo}#{self.pr} until {self.until}; destination {dest_branch}")
+        self.events = 0
+        self.printed = set()
+
+        old_head = self.state["head"]
+        if old_head and old_head != head:
+            self.news(f"push:{head}", "push", f"head moved {old_head[:7]} -> {short}")
+            self.prev_snapshot = None
+        self.state["head"] = head
+
+        statuses = self.fetch_statuses(head)
+        fail_lines: list[tuple[str, str]] = []
+        for status in sorted(statuses.values(), key=lambda s: s.get("name") or s["key"]):
+            if status["state"] in FAILED:
+                name = status.get("name") or status["key"]
+                fail_lines.append(("status-failed", f"{name} {status['state'].lower()} on {short}: {status.get('url', '')}"))
+                self.condition(f"fail:{head}:{status['key']}:{status.get('updated_on', '')}", *fail_lines[-1])
+        settled = self.settled(statuses)
+        green = bool(statuses) and all(s["state"] == "SUCCESSFUL" for s in statuses.values()) and settled
+        names = ", ".join(sorted(s.get("name") or s["key"] for s in statuses.values()))
+
+        self.scan_comments(pr)
+        approvers, requesters = self.scan_participants(pr)
+
+        info = self.pair_info(pr, head, dest)
+        checks, checks_error = self.merge_checks()
+        git = next((c for c in checks or [] if c.get("type") == "git_mergeability_check"), None)
+        if git and git.get("status") == "FAILED":
+            conflict = git.get("reason") or "conflict"
+        elif git is None and info["diff_conflicts"]:
+            conflict = f"in {', '.join(info['diff_conflicts'][:5])}"
+        else:
+            conflict = ""
+        behind = info["behind"] if info["behind"] != "0" else None
+        behind_line = (
+            f"{dest_branch} is at {dest[:7]} and head {short} is {plural(behind, 'commit')} behind it, "
+            f"so it needs a rebase; {info.get('overlap', '')}"
+            if behind
+            else ""
+        )
+        if behind:
+            self.condition(f"behind:{dest}", "behind", behind_line)
+        conflict_line = f"conflicts with {dest_branch} at {dest[:7]} ({conflict}); rebase it" if conflict else ""
+        if conflict_line:
+            self.condition(f"conflict:{head}:{dest}", "conflict", conflict_line)
+
+        summary = "; ".join(filter(None, [
+            f"{plural(len(statuses), 'status', 'statuses')} successful ({names})",
+            f"approved by {', '.join(approvers)}" if approvers else "no approvals yet",
+            f"needs {plural(self.approvals, 'approval')}" if self.until == "ready" and len(approvers) < self.approvals else "",
+            f"{plural(behind, 'commit')} behind {dest_branch}" if behind else "",
+        ]))
+        newest = max((s.get("updated_on", "") for s in statuses.values()), default="")
+        green_key = f"green:{head}:{newest}"
+
+        # Decide whether to stop. A green or ready line carries the statuses-green
+        # summary, so it marks that event as reported.
+        if self.until != "any-change":
+            if conflict_line:
+                self.finish(1, [("conflict", conflict_line)])
+            if fail_lines:
+                self.finish(1, fail_lines)
+            if green and self.until == "green":
+                self.reported.add(green_key)
+                self.finish(0, [("green", f"green on {short}: {summary}")])
+            if self.until == "ready":
+                if checks is None:
+                    self.finish(1, [("merge-checks", f"cannot verify merge checks on {short}: {checks_error}")])
+                if requesters:
+                    self.finish(1, [("changes-requested", f"changes requested by {', '.join(requesters)} on {short}; address them before merging")])
+                if behind_line:
+                    self.finish(1, [("behind", behind_line)])
+                if pr.get("draft"):
+                    self.condition("draft", "draft", f"the PR is a draft, so it cannot be ready until it is published: {url}")
+                blocking = self.report_merge_checks(checks, head, dest)
+                if green and len(approvers) >= self.approvals and not blocking and not pr.get("draft"):
+                    self.reported.add(green_key)
+                    self.finish(0, [("ready", f"ready on {short}: {summary}")])
+        if self.until == "any-change" and green and not requesters and not behind_line:
+            if checks is None:
+                self.finish(1, [("merge-checks", f"cannot verify merge checks on {short}: {checks_error}")])
+            if not pr.get("draft") and len(approvers) >= self.approvals and not self.report_merge_checks(checks, head, dest):
+                self.reported.add(green_key)
+                self.finish(0, [("ready", f"ready on {short}: {summary}")])
+        if green:
+            self.condition(green_key, "statuses-green", f"statuses finished on {short}: {summary}")
+        if self.until == "any-change" and self.events:
+            self.finish(0)
+
+    def run(self) -> NoReturn:
+        failures = 0
+        while True:
+            try:
+                self.poll()
+                failures = 0
+            except BbError as error:
+                if not error.transient:
+                    self.finish(1, [("stopped", f"bb-pr-wait stopped: {error}")])
+                failures += 1
+                log(f"poll failed ({failures}/{MAX_FAILED_POLLS}): {error}")
+                if failures >= MAX_FAILED_POLLS:
+                    self.finish(1, [("stopped", f"bb-pr-wait stopped: Bitbucket unreachable for {failures} polls: {error}")])
+            else:
+                self.save()
+                if self.baseline:
+                    log(f"baseline recorded for {self.repo}#{self.pr}; reporting only new comments and reviews")
+                self.baseline = False
+            time.sleep(self.interval)
+
+
+def main() -> None:
+    global BB_API
+    parser = argparse.ArgumentParser(
+        prog="bb-pr-wait", description="Watch a Bitbucket Cloud PR and print one line per real event."
+    )
+    parser.add_argument("pr", nargs="?", help="PR number or URL")
+    parser.add_argument("--repo", help="workspace/slug (default: from the URL or the origin remote)")
+    parser.add_argument("--until", choices=("ready", "green", "any-change"), default="ready")
+    parser.add_argument("--approvals", type=int, default=1, help="approvals `ready` needs, not counting the PR author (default 1)")
+    parser.add_argument("--interval", type=int, default=30, help="seconds between polls (default 30, min 10)")
+    args = parser.parse_args()
+    if args.approvals < 0:
+        fail("--approvals must be 0 or more")
+    BB_API = bb_api_path()
+    repo, pr = parse_target(args.pr, args.repo)
+    _lock = lock(repo, pr)
+    Watcher(repo, pr, args.until, max(args.interval, 10), args.approvals).run()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

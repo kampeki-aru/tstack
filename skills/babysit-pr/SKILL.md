@@ -1,6 +1,6 @@
 ---
 name: babysit-pr
-description: Monitor a pull request through review and CI. Use when the user asks to monitor, watch, or babysit a PR.
+description: Monitor a pull request through review and CI. Use when the user asks to monitor, watch, or babysit a PR, or to merge it when green.
 ---
 
 # Babysit PR
@@ -11,8 +11,11 @@ right.
 ## Waiting
 
 Never write your own watcher, polling loop, or `sleep` loop. Use one watcher
-per PR: `watch_pull_request` in T3 Code, `pr-wait` everywhere else. Never run
-both on the same PR. Every watcher on a GitHub account shares one rate limit.
+per PR: on GitHub, `watch_pull_request` in T3 Code and `pr-wait` everywhere
+else; on Bitbucket, `bb-pr-wait` everywhere (see below). Never run two on the
+same PR. Every watcher on a GitHub account shares one rate limit.
+
+Find the forge with `git remote get-url origin`.
 
 ### In T3 Code: `watch_pull_request`
 
@@ -34,6 +37,28 @@ branch conflicts.
   is used up. Run `gh api rate_limit --jq .resources.graphql` before you
   watch again. If `remaining` is near 0, wait for `reset` with one background
   command, then watch again. Never watch again in a tight loop.
+
+### On Bitbucket: `bb-pr-wait`
+
+T3 Code's watcher does not report approvals or a base branch that moved, and
+its wakes can lag on Bitbucket, so use `scripts/bb-pr-wait` from this skill's
+directory even in T3 Code. It needs `bb-api` (see the `bitbucket` skill).
+
+```bash
+bb-pr-wait <pr> [--repo workspace/slug] [--until ready|green|any-change] [--approvals N]
+```
+
+Same exit codes as `pr-wait` below. `ready` (default): every required
+Bitbucket merge check passes (draft state, conflicts, builds, configured
+approvals, custom checks), the PR has at least `--approvals` approvals from
+people other than its author (default 1; set it from the repo's or the user's
+instructions), no change request, and it is not behind its destination.
+`green`: commit statuses only, though a conflict still exits 1.
+
+In Claude Code, run it with the Monitor tool so each line wakes you. Elsewhere,
+run `bb-pr-wait <pr> --until any-change` in the foreground, handle what it
+reports, and run it again until it reports `[ready]`. Restart it after every push
+and after handling an exit.
 
 ### Everywhere else: `pr-wait`
 
@@ -63,10 +88,14 @@ It remembers what it already reported, so nothing that arrived in between is
 lost. If it says another pid already watches the PR, do not start a second one.
 Kill the old one only if its events do not reach you.
 
-With either watcher: when an event needs no action, end your turn without a
-message. Never post or say "still waiting".
+With a watcher that wakes you (`watch_pull_request`, or a script under
+Monitor): when an event needs no action, end your turn without a message. Never post or say "still waiting".
 
-## GitHub rate limits
+## Rate limits
+
+On Bitbucket, `bb-api` exits non-zero on `429`: back off and retry.
+
+### GitHub
 
 `gh pr create`, `gh pr view`, and `gh pr checks` use GraphQL. When GraphQL is
 used up, the REST limit is separate and usually still has room. Use
@@ -75,13 +104,24 @@ used up, the REST limit is separate and usually still has room. Use
 
 ## Reviews
 
-Only act on checks and comments newer than the latest push. Verify every bot
+Only act on checks and comments newer than the latest push.
+
+Before every push to the PR, run the `sol-loop` skill on the new commits when
+the user's instructions require a review loop, and push only once Sol has
+nothing left. Verify every bot
 finding against the source before changing code. Fix real findings and CI
 failures, distinguish repository failures from infrastructure flakes, and reply
 with a written reason when dismissing false positives.
 
 If the repo has `.macroscope/check-run-agents/*.md`, read those rules before you
 reply to a Macroscope finding. Its findings cite them.
+
+On Bitbucket, AI reviewers often run as a pipeline step and post through the
+pipeline's account (a summary comment plus inline findings). Reply in the
+finding's thread (`"parent":{"id":<id>}`), then resolve it with
+`bb-api POST .../pullrequests/<n>/comments/<id>/resolve`. Such reviewers may
+run only once per PR; if the repo's instructions name a pipeline that re-runs
+the review, use it after substantial fixes.
 
 CodeRabbit is advisory. Treat its findings like any other finding, but never
 wait for it and never hold a merge for it.
@@ -111,7 +151,10 @@ user, and ask before closing the PR unless closure was explicitly authorized.
 If nothing has changed, stay quiet rather than posting filler comments. Stop
 when `pr-wait` exits 0, or in T3 Code when the merge gate passes on the latest
 head. Merge only when the user explicitly requested it;
-otherwise report that the PR is ready. Right before a merge, run `git fetch` and
+otherwise report that the PR is ready. Count required approvals as part of
+ready when the repo or the user's instructions require them. On Bitbucket,
+merge with `bb-api POST .../pullrequests/<n>/merge` and the `merge_strategy`
+the repo uses (check its instructions and recent merged PRs). Right before a merge, run `git fetch` and
 check the PR again. Never merge when it is BEHIND or DIRTY, or when base commits
 that landed after the last green run touch this PR's files. Rebase, push, and
 wait for green again.
