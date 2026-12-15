@@ -48,7 +48,8 @@ one appears.
    the user's instructions keep a tracker ticket in step with the work,
    follow them at each step.
 2. **Prove it.** Get proof for every change you made. See "Proof".
-3. **Get feedback.** Use the `sol-loop` skill to verify changes.
+3. **Get feedback.** Use `review-loop` with the default reviewer from
+   `tstack-orchestration` to verify changes.
 4. **File the PR** with the `file-pr` skill. Rebase onto the latest default
    branch first. Add one short line to the description that says how you proved
    the change.

@@ -9,7 +9,8 @@ Do the same work as `full-send`, but stop with the PR ready for the user to merg
 Never merge it.
 
 Read [full-send](../full-send/SKILL.md) and follow its workflow, proof rules,
-review, and babysitting steps. An explicit "full stop" or "half send" request authorizes that
+review, and babysitting steps. Inherit its default `review-loop` selection.
+An explicit "full stop" or "half send" request authorizes that
 work without a separate "full send" request. That includes full-send's
 testing permission. A "full stop" or "half send" request is the permission for the test
 methods Proof needs, even when a project file says to ask first, for

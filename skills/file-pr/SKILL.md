@@ -8,8 +8,7 @@ description: File a concise pull request. Use when the user asks to file, open, 
 Before filing, check whether a PR for this branch already exists. Review the
 diff locally against the base branch (usually `origin/main`) to make sure its
 contents match the goal. When the user's instructions require a review loop
-before a PR, run the `sol-loop` skill first and file only once Sol has
-nothing left.
+before a PR, run the `review-loop` skill first and file only after approval.
 
 Find the forge with `git remote get-url origin`. On Bitbucket, use `bb-api`
 (see the `bitbucket` skill): look up an existing PR with

@@ -14,17 +14,27 @@ A personal copy of [t3dotgg/tstack](https://github.com/t3dotgg/tstack), tracked 
   `git remote get-url origin` and use `bb-api` (from the `bitbucket` skill) on
   Bitbucket. `babysit-pr` adds `scripts/bb-pr-wait`, a Bitbucket watcher that
   also waits for approvals and a base branch that moved.
-- `sol-loop` also triggers on "GPT loop" and "review loop", loops until Sol
-  approves instead of a fixed round budget, and runs before every PR or push
-  when the user's instructions require it.
+- [Tstack orchestration](skills/tstack-orchestration/SKILL.md) sets the review
+  and worker defaults across projects. Edit its role table to change a model.
+  The default reviewer and GPT reviewer are independent settings.
+- `review-loop` runs before filing a PR or pushing changes to an open PR.
+  "Review loop" uses the default reviewer, "GPT loop" the GPT reviewer,
+  and "Sol loop" the newest available Sol at high effort.
 - `full-stop` also triggers on "half send".
 - Required approvals and repo post-merge steps are part of `full-send`.
 
-Install by symlink, so `git pull` updates them in place:
+## Install
+
+Clone this fork and link the skills so a pull updates both clients. On Windows
+use directory junctions in the same two locations under your home directory.
+When upgrading, remove the old `sol-loop` links after verifying the new links.
+Keep the checkout and unrelated personal settings intact.
 
 ```bash
+git clone https://github.com/kampeki-aru/tstack.git
+cd tstack
 mkdir -p ~/.claude/skills ~/.agents/skills
-for s in babysit-pr file-pr full-send full-stop leaving-pr-comments modernize sol-loop takeover; do
+for s in babysit-pr file-pr full-send full-stop leaving-pr-comments modernize review-loop takeover tstack-orchestration; do
   ln -sfn "$PWD/skills/$s" ~/.claude/skills/$s
   ln -sfn "$PWD/skills/$s" ~/.agents/skills/$s
 done
@@ -34,6 +44,10 @@ Remove an earlier copied install of these skills first, or `ln` puts the link
 inside the old folder. `council` is kept but not installed: it needs three
 model providers.
 
+In both `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, direct the agent to
+read the installed `tstack-orchestration` skill before choosing a model or
+starting a review. Keep role settings in that skill only.
+
 ## Skills
 
 | Skill | Say | What it does |
@@ -41,7 +55,8 @@ model providers.
 | `full-send` | "full send" | Takes a change to a merged PR with nobody watching: proves it, reviews it, files it, babysits it, merges it. |
 | `full-stop` | "full stop", "half send" | Same as `full-send`, but stops when the PR is ready for you to merge. |
 | `council` | "council" | Gets review from three models from different providers, and loops until they agree. |
-| `sol-loop` | "sol loop", "GPT loop" | Reviews a change with GPT Sol in a loop until both agents agree. |
+| `tstack-orchestration` | automatic | Selects reviewers and workers, including browser, computer-use and 3D agents. |
+| `review-loop` | "review loop", "GPT loop", "Sol loop" | Reviews and rechecks changes until approved. |
 | `file-pr` | "file a PR" | Files a short PR that leads with the problem, not an inventory of changes. |
 | `takeover` | "take over" | Finishes someone else's PR, branch, or agent thread, and keeps their credit. |
 | `babysit-pr` | "babysit" | Watches a PR through CI and review bots, and fixes the real findings. |
@@ -50,32 +65,20 @@ model providers.
 
 Some skills call others. Install the ones they need too:
 
-- `full-send` uses `sol-loop`, `file-pr`, and `babysit-pr`.
+- `review-loop` and `council` read `tstack-orchestration`.
+- `file-pr` and `babysit-pr` use `review-loop`.
+- `full-send` uses `review-loop`, `file-pr`, and `babysit-pr`.
 - `full-stop` uses `full-send`.
 - `takeover` uses `modernize`, `file-pr`, `babysit-pr`, and `leaving-pr-comments`.
 - `file-pr`, `babysit-pr`, and `modernize` use `leaving-pr-comments`.
-
-## Install
-
-```bash
-git clone https://github.com/t3dotgg/tstack
-cp -R tstack/skills/* ~/.claude/skills/   # Claude Code
-cp -R tstack/skills/* ~/.codex/skills/    # Codex
-```
 
 ## Requirements
 
 - An authenticated [GitHub CLI](https://cli.github.com) (`gh`).
 - `python3` for `babysit-pr`'s `pr-wait` script.
-- `council` and `sol-loop` need subagents on other providers' models. T3 Code
+- `council` and `review-loop` need subagents on other providers' models. T3 Code
   does this with `delegate_task`. Otherwise you need a harness that can run
   those models.
-
-## Make them yours
-
-These are starting points. Edit them. Put personal settings, like which models
-sit on your council, in your `CLAUDE.md` or `AGENTS.md`, so you can update the
-skills without losing them.
 
 ## License
 

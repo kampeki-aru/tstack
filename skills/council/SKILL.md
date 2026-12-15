@@ -13,8 +13,9 @@ and explore new ideas, skip fixes to code being replaced.
 Bring in three delegates to help with the user's request, usually for review
 or feedback. Use one strong model from each of three different providers, at
 high reasoning effort. If the user's instructions name council members, use
-those. Otherwise pick the latest flagship model from each provider, for
-example Claude Opus, GPT Sol, and Gemini Pro.
+those. Otherwise use the GPT reviewer from [tstack-orchestration](../tstack-orchestration/SKILL.md)
+and the latest flagship
+models from two other providers, for example Claude Opus and Gemini Pro.
 
 In T3 Code, use `orchestrator_capabilities` to resolve the models, then
 `delegate_task` to start one delegate per model in parallel. Elsewhere, use
@@ -46,7 +47,7 @@ Rounds: 2
 | Delegate | Round 1 | Round 2 |
 | --- | --- | --- |
 | Claude Opus | 7/10 | 9/10 |
-| GPT Sol | 8/10 | 10/10 |
+| <GPT reviewer> | 8/10 | 10/10 |
 | Gemini Pro | 7/10 | 9/10 |
 ```
 

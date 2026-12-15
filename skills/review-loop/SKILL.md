@@ -1,25 +1,27 @@
 ---
-name: sol-loop
-description: Use when the user says "sol loop", "GPT loop" or "review loop". Also run it before filing a PR or pushing to one when the user's instructions require a review loop first.
+name: review-loop
+description: Run iterative code review for "review loop", "GPT loop" or "Sol loop", and for required reviews before filing or updating a PR. Select the reviewer through tstack-orchestration.
 ---
 
-# sol-loop
+# Review loop
 
 This is a workflow for making your code changes more correct before (or
-sometimes after) filing a pull request. tl;dr - use OpenAI's GPT Sol to review
-your code in a loop.
+sometimes after) filing a pull request. Read [tstack-orchestration](../tstack-orchestration/SKILL.md) first.
+Resolve the user's trigger there. Internal calls use the default reviewer
+unless the user explicitly selected a reviewer for this loop. Keep the
+same provider, model and effort across rounds.
 
-Make the most minimal possible changes to appease the Sol reviewers. Be careful
-of scope creep and don't be scared to push back.
+Make the smallest changes that address the reviewer's findings. Push back
+on requests outside the scope of the change.
 
 ## Rounds
 
-- No fixed round cap: loop until Sol approves. Round 1 is full. Later rounds
-  check only changed code and open findings.
+- No fixed round cap: loop until the reviewer approves. Round 1 is full.
+  Later rounds check only changed code and open findings.
 - A round that returns only nits counts as approval. Declined nits and
   comment, doc, or format-only fixes need no new round.
 - An item still disputed after two replies goes to the user (see 5).
-- One reviewer only. Sol must not start subagents or reviewers.
+- One reviewer only. The reviewer must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
 
 ## 1. Scope
@@ -43,20 +45,19 @@ Use one diff command all rounds. State intent and out-of-scope in 1-2
 sentences. Run covering checks. Do not send code this change breaks. Note
 missing or pre-failing checks in the brief.
 
-## 2. Start Sol
+## 2. Start the reviewer
 
-In T3, call `orchestrator_capabilities`. Pick the latest Sol unless the user
-named a version, at high reasoning effort unless the user's instructions say
-otherwise. Do not hardcode an ID. Record provider, model, and effort
-only if exposed. Use `delegate_task` every round (`role: "review"`,
+In T3, verify the selected route as described in tstack-orchestration.
+Name each round "Review R<N> · <subject>". Use `delegate_task` every
+round (`role: "review"`,
 `mode: "async"`). Save `taskId`. New `clientRequestId` per round.
 `childThreadId` is storage, not the next target. Do not use
 `t3_thread_send`, `create_threads`, or `t3_thread_launch` for review.
 
 If T3 tools are not listed, try one direct capability call. Outside T3, use
-a native Sol subagent and keep its ID. In Claude Code, use a custom subagent
-only if it is set up to run Sol. If no route runs Sol, report the blocker. Do
-not substitute a model.
+a native subagent configured for the selected model and effort and keep
+its ID. In Claude Code, use a custom subagent only if it supports both.
+If no route supports the selection, report the blocker. Do not substitute.
 
 Do not edit scoped files while review runs. Wait for the notice. Do not
 poll or start a second reviewer. Timeout, error, or no reply is not
@@ -98,7 +99,8 @@ Start one only if a blocker or should is open, behavior code changed, or
 approval does not cover the current behavior diff. Use a fresh
 `delegate_task` in T3, or follow up the saved native ID. Send the round 1 brief,
 the ledger (`fixed:` / `disagree:` / `declined:` + evidence), the same base
-diff, and the change since last round. Tell Sol: open ids and changed code only.
+diff, and the change since last round. Ask the reviewer to check only
+open ids and changed code.
 Mark each old id `resolved` or `still open: <reason>`.
 
 ## 5. Stop and ship
@@ -111,9 +113,9 @@ Do not push during the loop. Push after agreement only if the user asked
 to push, ship, or update the PR. If you push to a PR, add above the model
 blurb:
 
-`Reviewed with sol-loop: <N> rounds with <model>. Sol verdict: approved`.
+`Review loop: <N> rounds with <model>. Verdict: approved`.
 
 Add `on <effort>` only if verified.
 
-Report: rounds, model, what Sol changed, diff size before/after, fixed and
+Report: rounds, model, what the review changed, diff size before/after, fixed and
 declined findings with reasons, usage if exposed (else say not), pushed or not.
