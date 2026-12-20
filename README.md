@@ -61,7 +61,7 @@ starting a review. Keep role settings in that skill only.
 | `takeover` | "take over" | Finishes someone else's PR, branch, or agent thread, and keeps their credit. |
 | `babysit-pr` | "babysit" | Watches a PR through CI and review bots, and fixes the real findings. |
 | `modernize` | "modernize" | Rebases an old PR and decides if it should still exist. |
-| `leaving-pr-comments` | (automatic) | Formats comments that an agent posts on your behalf. |
+| `leaving-pr-comments` | (automatic) | Writes comments in your voice without adding a model credit or signature. |
 
 Some skills call others. Install the ones they need too:
 
