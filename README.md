@@ -23,6 +23,7 @@ A personal copy of [t3dotgg/tstack](https://github.com/t3dotgg/tstack), tracked 
   "Review loop" uses the default reviewer, "GPT loop" the GPT reviewer,
   and "Sol loop" the newest available Sol at high effort.
 - `full-stop` also triggers on "half send".
+- `catch-up` asks before it closes a PR and works on Bitbucket.
 - Required approvals and repo post-merge steps are part of `full-send`.
 
 ## Install
@@ -36,7 +37,7 @@ Keep the checkout and unrelated personal settings intact.
 git clone https://github.com/kampeki-aru/tstack.git
 cd tstack
 mkdir -p ~/.claude/skills ~/.agents/skills
-for s in babysit-pr file-pr full-send full-stop leaving-pr-comments modernize pr-council review-loop takeover tstack-orchestration; do
+for s in babysit-pr catch-up file-pr full-send full-stop leaving-pr-comments modernize pr-council review-loop takeover tstack-orchestration; do
   ln -sfn "$PWD/skills/$s" ~/.claude/skills/$s
   ln -sfn "$PWD/skills/$s" ~/.agents/skills/$s
 done
@@ -64,6 +65,7 @@ starting a review. Keep role settings in that skill only.
 | `takeover` | "take over" | Finishes someone else's PR, branch, or agent thread, and keeps their credit. |
 | `babysit-pr` | "babysit" | Watches a PR through CI and review bots, and fixes the real findings. |
 | `modernize` | "modernize" | Rebases an old PR and decides if it should still exist. |
+| `catch-up` | "catch up", "catch me up" | Gets you back into an old thread: updates the branch and says where it stands, or asks to close work that is no longer needed and cleans up. |
 | `leaving-pr-comments` | (automatic) | Writes comments in your voice without adding a model credit or signature. |
 
 Some skills call others. Install the ones they need too:
@@ -74,7 +76,8 @@ Some skills call others. Install the ones they need too:
 - `full-send` uses `review-loop`, `file-pr`, and `babysit-pr`.
 - `full-stop` uses `full-send`.
 - `takeover` uses `modernize`, `file-pr`, `babysit-pr`, and `leaving-pr-comments`.
-- `file-pr`, `babysit-pr`, and `modernize` use `leaving-pr-comments`.
+- `catch-up` uses the access rules from `babysit-pr`.
+- `file-pr`, `babysit-pr`, `modernize`, and `catch-up` use `leaving-pr-comments`.
 
 ## Reviewing someone else's PR
 
