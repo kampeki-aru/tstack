@@ -2,7 +2,7 @@
 """bb-pr-wait: watch one Bitbucket Cloud pull request and print one line per real event.
 
   bb-pr-wait <pr> [--repo workspace/slug] [--until ready|green|any-change]
-             [--approvals 1] [--interval 30]
+             [--approvals 1] [--interval 30] [--reviewed-head SHA]
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
 from `git remote get-url origin`. Stdout carries only events, one line each, so
@@ -292,9 +292,11 @@ def lock(repo: str, pr: int) -> Any:
 
 
 class Watcher:
-    def __init__(self, repo: str, pr: int, until: str, interval: int, approvals: int = 1) -> None:
+    def __init__(self, repo: str, pr: int, until: str, interval: int, approvals: int = 1,
+                 reviewed_head: str | None = None) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
         self.approvals = approvals
+        self.reviewed_head = reviewed_head
         self.api = f"/repositories/{repo}"
         self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
         state = self.load()
@@ -514,6 +516,9 @@ class Watcher:
             self.finish(1, [(pr["state"].lower(), f"{pr['state'].lower()}: {url}")])
 
         head = pr["source"]["commit"]["hash"]
+        if self.reviewed_head and head != self.reviewed_head:
+            self.state["head"] = head
+            self.finish(0, [("push", f"head moved {self.reviewed_head[:7]} -> {head[:7]}")])
         dest = pr["destination"]["commit"]["hash"]
         dest_branch = pr["destination"]["branch"]["name"]
         short = head[:7]
@@ -596,7 +601,7 @@ class Watcher:
                 if green and len(approvers) >= self.approvals and not blocking and not pr.get("draft"):
                     self.reported.add(green_key)
                     self.finish(0, [("ready", f"ready on {short}: {summary}")])
-        if self.until == "any-change" and green and not requesters and not behind_line:
+        if self.until == "any-change" and not self.reviewed_head and green and not requesters and not behind_line:
             if checks is None:
                 self.finish(1, [("merge-checks", f"cannot verify merge checks on {short}: {checks_error}")])
             if not pr.get("draft") and len(approvers) >= self.approvals and not self.report_merge_checks(checks, head, dest):
@@ -636,15 +641,18 @@ def main() -> None:
     parser.add_argument("pr", nargs="?", help="PR number or URL")
     parser.add_argument("--repo", help="workspace/slug (default: from the URL or the origin remote)")
     parser.add_argument("--until", choices=("ready", "green", "any-change"), default="ready")
+    parser.add_argument("--reviewed-head", help="with any-change, wake on source.commit.hash change, ignore ready")
     parser.add_argument("--approvals", type=int, default=1, help="approvals `ready` needs, not counting the PR author (default 1)")
     parser.add_argument("--interval", type=int, default=30, help="seconds between polls (default 30, min 10)")
     args = parser.parse_args()
+    if args.reviewed_head and args.until != "any-change":
+        parser.error("--reviewed-head requires --until any-change")
     if args.approvals < 0:
         fail("--approvals must be 0 or more")
     BB_API = bb_api_command()
     repo, pr = parse_target(args.pr, args.repo)
     _lock = lock(repo, pr)
-    Watcher(repo, pr, args.until, max(args.interval, 10), args.approvals).run()
+    Watcher(repo, pr, args.until, max(args.interval, 10), args.approvals, args.reviewed_head).run()
 
 
 if __name__ == "__main__":

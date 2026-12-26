@@ -1,6 +1,6 @@
 ---
 name: babysit-pr
-description: Monitor a pull request through review and CI. Use when the user asks to monitor, watch, or babysit a PR, or to merge it when green.
+description: Monitor a pull request through review and CI. Use when the user asks to monitor, watch, or babysit a PR, or to merge it when green. Leave "PR council" watch requests to pr-council.
 ---
 
 # Babysit PR

@@ -34,7 +34,7 @@ Keep the checkout and unrelated personal settings intact.
 git clone https://github.com/kampeki-aru/tstack.git
 cd tstack
 mkdir -p ~/.claude/skills ~/.agents/skills
-for s in babysit-pr file-pr full-send full-stop leaving-pr-comments modernize review-loop takeover tstack-orchestration; do
+for s in babysit-pr file-pr full-send full-stop leaving-pr-comments modernize pr-council review-loop takeover tstack-orchestration; do
   ln -sfn "$PWD/skills/$s" ~/.claude/skills/$s
   ln -sfn "$PWD/skills/$s" ~/.agents/skills/$s
 done
@@ -55,6 +55,7 @@ starting a review. Keep role settings in that skill only.
 | `full-send` | "full send" | Takes a change to a merged PR with nobody watching: proves it, reviews it, files it, babysits it, merges it. |
 | `full-stop` | "full stop", "half send" | Same as `full-send`, but stops when the PR is ready for you to merge. |
 | `council` | "council" | Gets review from three models from different providers, and loops until they agree. |
+| [`pr-council`](skills/pr-council/SKILL.md) | "PR council" | Combines two independent reviews of an existing PR and posts verified findings. See approval options below. |
 | `tstack-orchestration` | automatic | Selects reviewers and workers, including browser, computer-use and 3D agents. |
 | `review-loop` | "review loop", "GPT loop", "Sol loop" | Reviews and rechecks changes until approved. |
 | `file-pr` | "file a PR" | Files a short PR that leads with the problem, not an inventory of changes. |
@@ -66,17 +67,34 @@ starting a review. Keep role settings in that skill only.
 Some skills call others. Install the ones they need too:
 
 - `review-loop` and `council` read `tstack-orchestration`.
+- `pr-council` uses `tstack-orchestration`, `leaving-pr-comments` and the watchers from `babysit-pr` outside T3.
 - `file-pr` and `babysit-pr` use `review-loop`.
 - `full-send` uses `review-loop`, `file-pr`, and `babysit-pr`.
 - `full-stop` uses `full-send`.
 - `takeover` uses `modernize`, `file-pr`, `babysit-pr`, and `leaving-pr-comments`.
 - `file-pr`, `babysit-pr`, and `modernize` use `leaving-pr-comments`.
 
+## Reviewing someone else's PR
+
+Give the PR URL with one of these phrases. Each uses the two-provider pair
+from tstack-orchestration (currently Opus and Astra), checks the findings
+and posts each issue once. The author handles fixes. No mode merges the PR.
+
+| Request | If clear | If a high-priority issue or blocker remains |
+|---|---|---|
+| `PR council <url>` | Report only | Comment and stop |
+| `PR council approve <url>` | Approve | Comment and stop |
+| `PR council watch and approve <url>` | Approve | Watch for updates, verify fixes and approve once clear |
+
+`PR council watch <url>` is shorthand for `PR council watch and approve <url>`.
+Minor comments alone allow approval. To monitor without voting, say
+`PR council watch but don't approve <url>`.
+
 ## Requirements
 
 - An authenticated [GitHub CLI](https://cli.github.com) (`gh`).
 - `python3` for `babysit-pr`'s `pr-wait` script.
-- `council` and `review-loop` need subagents on other providers' models. T3 Code
+- `pr-council`, `council` and `review-loop` need access to their configured reviewers. T3 Code
   does this with `delegate_task`. Otherwise you need a harness that can run
   those models.
 

@@ -2,6 +2,7 @@
 """pr-wait: watch one GitHub pull request and print one line per real event.
 
   pr-wait <pr> [--repo owner/name] [--until green|ready|any-change] [--interval 20]
+          [--reviewed-head SHA]
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
 from the current checkout. Stdout carries only events, one line each, so a
@@ -269,8 +270,9 @@ def required_checks(repo: str, base: str) -> set[str]:
 
 
 class Watcher:
-    def __init__(self, repo: str, pr: int, until: str, interval: int) -> None:
+    def __init__(self, repo: str, pr: int, until: str, interval: int, reviewed_head: str | None = None) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
+        self.reviewed_head = reviewed_head
         self.owner, self.name = repo.split("/")
         self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
         state = self.load()
@@ -371,13 +373,15 @@ class Watcher:
         if pr["state"] == "CLOSED":
             self.finish(1, [f"closed without merging: {pr['url']}"])
 
+        head = pr["headRefOid"]
+        if self.reviewed_head and head != self.reviewed_head:
+            self.finish(0, [f"head moved {self.reviewed_head[:7]} -> {head[:7]}"])
         base = pr["baseRefName"]
         if self.required is None:
             self.required = required_checks(self.repo, base)
             gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
             log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gate}")
         checks = self.fetch_checks()
-        head = pr["headRefOid"]
         short = head[:7]
         mine = {who(pr)[0], pr["viewer"]}
         comments = pr["comments"]["nodes"]
@@ -565,11 +569,14 @@ def main() -> None:
     parser.add_argument("pr", nargs="?", help="PR number or URL")
     parser.add_argument("--repo", help="owner/name (default: from the URL or the current checkout)")
     parser.add_argument("--until", choices=("green", "ready", "any-change"), default="ready")
+    parser.add_argument("--reviewed-head", help="with any-change, wake if headRefOid differs from this SHA")
     parser.add_argument("--interval", type=int, default=20, help="seconds between polls (default 20, min 5)")
     args = parser.parse_args()
+    if args.reviewed_head and args.until != "any-change":
+        parser.error("--reviewed-head requires --until any-change")
     repo, pr = parse_target(args.pr, args.repo)
     _lock = lock(repo, pr)
-    Watcher(repo, pr, args.until, max(args.interval, 5)).run()
+    Watcher(repo, pr, args.until, max(args.interval, 5), args.reviewed_head).run()
 
 
 if __name__ == "__main__":

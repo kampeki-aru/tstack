@@ -1,6 +1,6 @@
 ---
 name: council
-description: Trigger this if the user says 'council'.
+description: Trigger this if the user says 'council' except for 'PR council', which uses pr-council.
 ---
 
 # Council
