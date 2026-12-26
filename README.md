@@ -17,11 +17,12 @@ A personal copy of [t3dotgg/tstack](https://github.com/t3dotgg/tstack), tracked 
   `scripts/bb-pr-wait` on Bitbucket, which are also the backup in T3 Code.
 - [Tstack orchestration](skills/tstack-orchestration/SKILL.md) sets the review
   and worker defaults across projects. Edit its role table to change a model.
-  New subagents use high effort unless the user requests a different level for them.
-  The default reviewer and GPT reviewer are independent settings.
 - `review-loop` runs before filing a PR or pushing changes to an open PR.
-  "Review loop" uses the default reviewer, "GPT loop" the GPT reviewer,
-  and "Sol loop" the newest available Sol at high effort.
+  "Review loop" uses the default reviewer (GPT for now), "GPT loop" and "Claude
+  loop" use the model set for each in that table, and "Astra loop", "Sol loop",
+  "Opus loop", "Fable loop" or "Sonnet loop" use the latest model of that family.
+- The skills are shortened like upstream's, but keep the review step, required
+  approvals, Bitbucket and Jira.
 - `full-stop` also triggers on "half send".
 - `catch-up` asks before it closes a PR and works on Bitbucket.
 - Required approvals and repo post-merge steps are part of `full-send`.
@@ -47,9 +48,10 @@ Remove an earlier copied install of these skills first, or `ln` puts the link
 inside the old folder. `council` is kept but not installed: it needs three
 model providers.
 
-In both `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, direct the agent to
-read the installed `tstack-orchestration` skill before choosing a model or
-starting a review. Keep role settings in that skill only.
+Keep personal rules in `~/.codex/AGENTS.md`, and make `~/.claude/CLAUDE.md` a single
+line, `@~/.codex/AGENTS.md`, so Claude Code reads the same file. Direct the agent
+there to read `tstack-orchestration` before choosing a model or starting a
+review. Keep role settings in that skill only.
 
 ## Skills
 
@@ -60,7 +62,7 @@ starting a review. Keep role settings in that skill only.
 | `council` | "council" | Gets review from three models from different providers, and loops until they agree. |
 | [`pr-council`](skills/pr-council/SKILL.md) | "PR council" | Combines two independent reviews of an existing PR and posts verified findings. See approval options below. |
 | `tstack-orchestration` | automatic | Selects reviewers and workers, including browser, computer-use and 3D agents. |
-| `review-loop` | "review loop", "GPT loop", "Sol loop" | Reviews and rechecks changes until approved. |
+| `review-loop` | "review loop", "GPT loop", "Claude loop", "Astra loop", ... | Reviews and rechecks changes until approved. |
 | `file-pr` | "file a PR" | Files a short PR that leads with the problem, not an inventory of changes. |
 | `takeover` | "take over" | Finishes someone else's PR, branch, or agent thread, and keeps their credit. |
 | `babysit-pr` | "babysit" | Watches a PR through CI and review bots, and fixes the real findings. |

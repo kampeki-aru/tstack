@@ -5,23 +5,21 @@ description: File a concise pull request. Use when the user asks to file, open, 
 
 # File PR
 
-Before filing, check whether a PR for this branch already exists. Review the
-diff locally against the base branch (usually `origin/main`) to make sure its
-contents match the goal. When the user's instructions require a review loop
-before a PR, run the `review-loop` skill first and file only after approval.
+Check whether a PR for this branch already exists, and that the diff against the
+base branch (usually `origin/main`) matches the goal. When the user's instructions
+require a review loop before a PR, get its approval first.
 
 Find the forge with `git remote get-url origin`.
 
-- **GitHub:** in T3 Code create the PR with `pull_request_create`, which also
-  links it to the thread. Outside T3 Code use `gh pr create`. In a fork, always
-  use `gh pr create --repo <owner>/<repo>` with the repo the user means, then
-  `link_pull_request` in T3 Code: `pull_request_create` cannot name a repo and
-  could open the PR upstream.
-- **Bitbucket:** use `bb-api` (see the `bitbucket` skill), because T3 Code cannot
-  set `close_source_branch`. Look up an existing PR with
-  `pullrequests?q=source.branch.name="<branch>"`, and create one with
-  `bb-api POST .../pullrequests` and `close_source_branch: true`. In T3 Code,
-  then link it with `link_pull_request`.
+- **GitHub:** use `pull_request_create` in T3 Code, otherwise `gh pr create`. In a
+  fork always use `gh pr create --repo <owner>/<repo>`, because
+  `pull_request_create` cannot name a repo and could open the PR upstream.
+- **Bitbucket:** use `bb-api POST .../pullrequests` with `close_source_branch: true`,
+  which T3 Code cannot set. Find an existing PR with
+  `pullrequests?q=source.branch.name="<branch>"`.
+
+In T3 Code, link a PR you created without `pull_request_create` with
+`link_pull_request`.
 
 PR titles usually become commit messages, so follow the repository's title
 conventions. Look at recently merged PRs and Git history for examples. Prefer a
@@ -47,23 +45,17 @@ GOOD
 
 > ✅ My "new worktree" default was ignored when starting new threads on existing worktrees. Super unintuitive. Now your preferences always apply.
 
-End the description with the attribution line the user's instructions or
-harness specify. Otherwise use the public model name and harness that made the
-changes, for example `Created with <model> in <harness>.` Include subagent
-models that wrote part of the change. Use the model name the harness reports.
-If model identity is unavailable, name the harness without guessing a model.
+End the description with the attribution line the user's instructions or harness
+specify, otherwise `Created with <model> in <harness>.` Use the model name the
+harness reports, include subagent models that wrote code, and never guess one.
 
-Before submission, check the title, description, quotes, and attachments for
-secrets and private details.
+Check the title, description, quotes and attachments for secrets and private
+details.
 
-Open a real PR rather than a draft so review bots run (Bitbucket pipeline
-reviewers usually skip drafts too). If `gh pr create` fails
-because the GraphQL rate limit is used up, open it through REST with
-`gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F body=@<file>`. If the user also asked
-to babysit it, continue with the `babysit-pr` skill.
+Open a real PR, not a draft, so review bots and pipelines run. If `gh pr create`
+hits the GraphQL rate limit, use
+`gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F body=@<file>`.
 
-If the user's instructions move a tracker ticket when a PR is filed, do it
-right after filing.
-
-Do not post a follow-up PR comment unless it serves the user's request. When a
-comment is needed, use the `leaving-pr-comments` skill.
+Then move the Jira ticket if the user's instructions say so, and continue with
+`babysit-pr` if the user asked for it. Post a follow-up comment only when it serves
+the request, using `leaving-pr-comments`.

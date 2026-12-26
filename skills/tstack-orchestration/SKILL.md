@@ -5,70 +5,63 @@ description: Choose models and effort for delegated work, review loops, browser 
 
 # Tstack orchestration
 
-Use this table for new tasks across projects. Follow the user's current explicit
-selection first. Project instructions define the work and acceptance criteria.
-Older model names in project notes, generated briefs, task titles and previous
-runs have no effect on routing. Keep the main session's selected model.
-
-Start every new subagent at `high` effort unless the user's current prompt
-specifies another effort for that subagent. A different effort on the main
-thread alone does not change this default.
+The user's current explicit choice comes first, then this table. Model names in
+older notes, briefs or task titles do not count. Keep the main session's model.
 
 | Role | Provider | Model | Effort |
 |---|---|---|---|
-| Default reviewer | codex | gpt-6.3-astra | high |
-| GPT reviewer | codex | gpt-6.3-astra | high |
-| Sol reviewer | codex | latest available Sol | high |
+| Default reviewer | same as the GPT reviewer | | |
+| GPT reviewer | codex | latest Astra | high |
+| Claude reviewer | claudeAgent | latest Opus | high |
 | Browser and computer use | codex | gpt-6.3-astra | high |
 | 3D work | codex | gpt-6.3-astra | high |
-| General parallel or context-heavy work | claudeAgent | latest available Opus | high |
-| Two-provider comparisons | claudeAgent and codex | latest available Opus and the GPT reviewer | high |
+| General parallel or context-heavy work | claudeAgent | latest Opus | high |
+| Two-provider comparisons | claudeAgent and codex | latest Opus and the GPT reviewer | high |
+
+To review with Claude by default, point the default reviewer at the Claude
+reviewer. Every new subagent runs at `high` unless the user asks for another
+effort for it.
 
 ## Review selection
 
-For "PR council" on an existing PR, use [pr-council](../pr-council/SKILL.md).
-All three modes select the two-provider comparison pair. Keep "PR council
-approve" and "PR council watch" in that skill.
+Use [review-loop](../review-loop/SKILL.md) for these phrases. Ignore case, treat
+hyphens as spaces, and treat "GPT review" or "Claude review" like the loop.
 
-For iterative reviews use the [review-loop skill](../review-loop/SKILL.md).
-Match requests case insensitively, treating spaces and hyphens alike. Only an explicit
-request from the user selects a named reviewer for that loop.
+| The user says | Reviewer |
+|---|---|
+| "review loop", or another skill asks for a review | Default reviewer |
+| "GPT loop" | GPT reviewer |
+| "Claude loop" | Claude reviewer |
+| "Astra loop", "Sol loop", or another GPT family | Latest model of that family, on codex, high |
+| "Opus loop", "Fable loop", "Sonnet loop", "Haiku loop", or another Claude family | Latest model of that family, on claudeAgent, high |
 
-- **Review loop**, unqualified reviews through this skill, and reviews requested
-  by another skill use the **default reviewer**.
-- **GPT loop** uses the **GPT reviewer** independently of the default reviewer.
-- **Sol loop** uses the **Sol reviewer**. Resolve the latest available version
-  anew at the start of each loop. Keep the choice for all of its rounds.
+Only the user's own words select a named reviewer, and only for that review. Its
+approval covers that diff, so other skills need not review it again.
 
-A named loop affects only that review. It does not change other roles or later
-defaults. When a user explicitly requests a named loop as part of a larger
-workflow, its approval covers that same diff. Do not repeat the review just
-because another skill checks for approval.
+"PR council" and its approve and watch modes use [pr-council](../pr-council/SKILL.md)
+with the two-provider pair.
 
-Before filing a PR and before pushing new changes to an open PR, run the
-review loop until approved. Include bot fixes, conflict resolutions, test fixes
-and regenerated files. A clean rebase alone needs no new round.
+Run the review loop until approved before you file a PR and before you push new
+changes to an open one, including bot fixes, conflict resolutions and regenerated
+files. A clean rebase needs no new round.
 
-## Worker selection
+## Workers
 
-The main thread handles orchestration, taste, naming and decisions. Use workers
-when they improve speed or quality. Delegate interactive browser and computer
-work, including previews, UI checks and screenshots, to the browser role.
-Headless test runs alone do not count as computer use. Use the 3D role for
-modeling, rendering, Blender, scene geometry and 3D code such as Three.js.
-Specialized roles take priority over general work. Use the comparison pair
-only for tasks that explicitly call for two independent providers.
+The main thread keeps orchestration, taste, naming and decisions. Use workers when
+they improve speed or quality. Interactive browser and computer work, including
+previews, UI checks and screenshots, goes to the browser role; headless test runs
+do not count. Modeling, rendering and 3D code go to the 3D role. These come before
+general work.
 
 ## Resolve and verify
 
-In T3, use the target machine's `orchestrator_capabilities` catalog before
-delegating. Search the requested family if the short list is insufficient.
-For a latest-family choice, select the highest available numeric version in
-that family on the specified provider. A search for a different family says
-nothing about availability. Use `delegate_task` with the selected provider
-and model. Pass the resolved effort explicitly in
-`target.options.reasoningEffort` for Codex or
-`target.options.effort` for Claude. Outside T3 use a supported equivalent.
-If the selection cannot be honored, report the specific issue without silently
-switching models. Name tasks by role and purpose, e.g. "Review R2 · login".
-Report the verified model and effort separately from the task name.
+In T3, look the model up in the target machine's `orchestrator_capabilities`, and
+search for the family if the short list lacks it. "Latest" is the highest version
+number in that family on the named provider, chosen once at the start of a loop.
+Start it with `delegate_task`, passing the effort as
+`target.options.reasoningEffort` for Codex or `target.options.effort` for Claude.
+Outside T3 use a supported equivalent.
+
+If the choice is unavailable, say so. Never switch models silently. Name tasks by
+role and purpose, such as "Review R2 · login", and report the verified model and
+effort.
