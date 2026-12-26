@@ -18,8 +18,8 @@ on requests outside the scope of the change.
 
 - No fixed round cap: loop until the reviewer approves. Round 1 is full.
   Later rounds check only changed code and open findings.
-- A round that returns only nits counts as approval. Declined nits and
-  comment, doc, or format-only fixes need no new round.
+- A round that returns only nits counts as approval. Declined nits, removed
+  low-value tests, and comment, doc, or format-only fixes need no new round.
 - An item still disputed after two replies goes to the user (see 5).
 - One reviewer only. The reviewer must not start subagents or reviewers.
 - Keep a ledger: id, severity, outcome, usage if returned. Never guess it.
@@ -72,8 +72,10 @@ Repo: <abs path> Base: <sha> Intent: <intent> Out of scope: <scope> Checks: <res
 See: git diff <base> [-- <paths>]; git status --short (read untracked).
 Read surrounding code. Find bugs, broken callers, mismatch with intent.
 Skip style unless it hides a bug. Hold to the smallest change. Flag code,
-tests, or guards the intent does not need. Other paths, rare cases, small
-perf, extra compat: nits.
+guards, or low-value tests the intent does not need (say delete, trim, or fold).
+Ask for a test only if the repo's rules require it, or you name the realistic
+regression and why existing checks miss it. Other paths, rare cases, small perf,
+extra compat: nits.
 blocker = intended case wrong. should = real bug callers will hit, in intent. nit = rest.
 Reply:
 VERDICT: APPROVE or CHANGES
@@ -82,12 +84,13 @@ S1 [blocker|should|nit] <file>:<line> <claim>. Fix: <suggestion> (stable ids)
 
 ## 3. Answer findings
 
-Check each finding and severity yourself. Another path, rare case, or
-small cost is a nit, whatever label it came with.
+Check each finding and severity yourself. Another path, rare case, small
+cost, or a bare "add a test" is a nit, whatever label it came with.
 
 - Agree: smallest fix. Prefer delete or narrow over new lock, cache,
-  helper, or option. Fix the case that happened. Add one focused test
-  that fails without the fix, if intent needs it.
+  helper, or option. Fix the case that happened and prove it. Commit a new
+  test only when it meets the bar under Proof in
+  [full-send](../full-send/SKILL.md#proof); otherwise delete it afterwards.
 - Disagree: say why, with evidence (file:line, test, output).
 - Out of scope or nit: decline in one line. List as follow-up.
 
