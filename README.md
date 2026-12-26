@@ -12,8 +12,9 @@ A personal copy of [t3dotgg/tstack](https://github.com/t3dotgg/tstack), tracked 
 
 - Bitbucket Cloud support next to GitHub: the skills read
   `git remote get-url origin` and use `bb-api` (from the `bitbucket` skill) on
-  Bitbucket. `babysit-pr` adds `scripts/bb-pr-wait`, a Bitbucket watcher that
-  also waits for approvals and a base branch that moved.
+  Bitbucket. In T3 Code, `babysit-pr` uses the built-in PR watch on both
+  forges. Elsewhere it uses `scripts/pr-wait` on GitHub and
+  `scripts/bb-pr-wait` on Bitbucket, which are also the backup in T3 Code.
 - [Tstack orchestration](skills/tstack-orchestration/SKILL.md) sets the review
   and worker defaults across projects. Edit its role table to change a model.
   New subagents use high effort unless the user requests a different level for them.
@@ -93,7 +94,7 @@ Minor comments alone allow approval. To monitor without voting, say
 ## Requirements
 
 - An authenticated [GitHub CLI](https://cli.github.com) (`gh`).
-- `python3` for `babysit-pr`'s `pr-wait` script.
+- `python3` for `babysit-pr`'s `pr-wait` and `bb-pr-wait` scripts.
 - `pr-council`, `council` and `review-loop` need access to their configured reviewers. T3 Code
   does this with `delegate_task`. Otherwise you need a harness that can run
   those models.

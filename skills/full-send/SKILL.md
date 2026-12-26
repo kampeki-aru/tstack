@@ -64,7 +64,7 @@ one appears.
 Stay active from step 1 to step 8. If you end your turn while checks or bots are
 pending, the work stops, because nobody will prompt you again. Wait with the
 watcher from `babysit-pr`, so something wakes you when the PR changes. In T3
-Code on GitHub that is `watch_pull_request`; on Bitbucket it is `bb-pr-wait`.
+Code that is `watch_pull_request` with `until: "merged"`, on GitHub and Bitbucket.
 If you stop before the merge, call `unwatch_pull_request` first when you
 watched with it.
 

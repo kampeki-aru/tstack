@@ -43,7 +43,7 @@ without the user. If someone else merged it, report that instead.
 - **Blocked:** explain what prevents readiness, what you tried, and what is
   needed. Follow full-send's rules for asking the user.
 
-In T3 Code, call `unwatch_pull_request` before the handoff or a question when
-you watched with it; stop `bb-pr-wait` on Bitbucket.
+Before the handoff or a question, stop your watcher: call `unwatch_pull_request`
+in T3 Code, or stop `pr-wait` or `bb-pr-wait` if you used a script.
 Report the PR link, final head, verdict, proof, reviewer outcome, and remaining
 risks. State whether the PR is still open and unmerged.
