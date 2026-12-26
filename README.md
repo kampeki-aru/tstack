@@ -84,9 +84,8 @@ and posts each issue once. The author handles fixes. No mode merges the PR.
 |---|---|---|
 | `PR council <url>` | Report only | Comment and stop |
 | `PR council approve <url>` | Approve | Comment and stop |
-| `PR council watch and approve <url>` | Approve | Watch for updates, verify fixes and approve once clear |
+| `PR council watch <url>` | Approve | Watch for updates, verify fixes and approve once clear |
 
-`PR council watch <url>` is shorthand for `PR council watch and approve <url>`.
 Minor comments alone allow approval. To monitor without voting, say
 `PR council watch but don't approve <url>`.
 

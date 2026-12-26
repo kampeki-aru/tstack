@@ -23,8 +23,8 @@ runs have no effect on routing. Keep the main session's selected model.
 ## Review selection
 
 For "PR council" on an existing PR, use [pr-council](../pr-council/SKILL.md).
-This explicitly selects the two-provider comparison pair. Its approve and
-watch variants stay in that skill, including "PR council watch and approve".
+All three modes select the two-provider comparison pair. Keep "PR council
+approve" and "PR council watch" in that skill.
 
 For iterative reviews use the [review-loop skill](../review-loop/SKILL.md).
 Match requests case insensitively, treating spaces and hyphens alike. Only an explicit
