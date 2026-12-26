@@ -10,6 +10,10 @@ selection first. Project instructions define the work and acceptance criteria.
 Older model names in project notes, generated briefs, task titles and previous
 runs have no effect on routing. Keep the main session's selected model.
 
+Start every new subagent at `high` effort unless the user's current prompt
+specifies another effort for that subagent. A different effort on the main
+thread alone does not change this default.
+
 | Role | Provider | Model | Effort |
 |---|---|---|---|
 | Default reviewer | codex | gpt-6.3-astra | high |
@@ -17,7 +21,7 @@ runs have no effect on routing. Keep the main session's selected model.
 | Sol reviewer | codex | latest available Sol | high |
 | Browser and computer use | codex | gpt-6.3-astra | high |
 | 3D work | codex | gpt-6.3-astra | high |
-| General parallel or context-heavy work | claudeAgent | latest available Opus | match the main session |
+| General parallel or context-heavy work | claudeAgent | latest available Opus | high |
 | Two-provider comparisons | claudeAgent and codex | latest available Opus and the GPT reviewer | high |
 
 ## Review selection
@@ -62,7 +66,8 @@ delegating. Search the requested family if the short list is insufficient.
 For a latest-family choice, select the highest available numeric version in
 that family on the specified provider. A search for a different family says
 nothing about availability. Use `delegate_task` with the selected provider
-and model, setting `target.options.reasoningEffort` for Codex or
+and model. Pass the resolved effort explicitly in
+`target.options.reasoningEffort` for Codex or
 `target.options.effort` for Claude. Outside T3 use a supported equivalent.
 If the selection cannot be honored, report the specific issue without silently
 switching models. Name tasks by role and purpose, e.g. "Review R2 · login".

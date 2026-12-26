@@ -16,6 +16,7 @@ A personal copy of [t3dotgg/tstack](https://github.com/t3dotgg/tstack), tracked 
   also waits for approvals and a base branch that moved.
 - [Tstack orchestration](skills/tstack-orchestration/SKILL.md) sets the review
   and worker defaults across projects. Edit its role table to change a model.
+  New subagents use high effort unless the user requests a different level for them.
   The default reviewer and GPT reviewer are independent settings.
 - `review-loop` runs before filing a PR or pushing changes to an open PR.
   "Review loop" uses the default reviewer, "GPT loop" the GPT reviewer,
