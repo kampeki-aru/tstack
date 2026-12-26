@@ -13,7 +13,10 @@ before a PR, run the `review-loop` skill first and file only after approval.
 Find the forge with `git remote get-url origin`.
 
 - **GitHub:** in T3 Code create the PR with `pull_request_create`, which also
-  links it to the thread. Outside T3 Code use `gh pr create`.
+  links it to the thread. Outside T3 Code use `gh pr create`. In a fork, always
+  use `gh pr create --repo <owner>/<repo>` with the repo the user means, then
+  `link_pull_request` in T3 Code: `pull_request_create` cannot name a repo and
+  could open the PR upstream.
 - **Bitbucket:** use `bb-api` (see the `bitbucket` skill), because T3 Code cannot
   set `close_source_branch`. Look up an existing PR with
   `pullrequests?q=source.branch.name="<branch>"`, and create one with

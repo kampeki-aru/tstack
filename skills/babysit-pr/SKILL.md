@@ -25,7 +25,8 @@ on GitHub and `bb-api` on Bitbucket (see the `bitbucket` skill).
 Except for the watch, which takes any PR URL, these tools look for the PR on the
 forge of the thread's own project. For a PR on the other forge, use `gh` or
 `bb-api`. In a fork, pass `repository`, because T3 Code can default to the
-upstream repo. If a tool fails for another reason, report the error, then use
+upstream repo. For a tool without that parameter, such as `pull_request_list`,
+use `gh --repo` instead. If a tool fails for another reason, report the error, then use
 `gh` or `bb-api` for that step.
 
 Use `bb-api` on Bitbucket even in T3 Code for what its tools do not cover:
