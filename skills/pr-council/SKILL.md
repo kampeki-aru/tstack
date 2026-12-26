@@ -24,7 +24,9 @@ as part of this skill.
 
 1. Identify the requested PR, even if the checkout points elsewhere. Read its
    state, intent, base and head SHAs, full diff, checks and review threads.
-   Use T3 PR tools when supported, otherwise the Bitbucket skill or GitHub CLI.
+   Follow [PR and pipeline access](../babysit-pr/SKILL.md#pr-and-pipeline-access):
+   T3 PR tools in T3 on both forges, `gh` or `bb-api` where they cannot reach
+   the PR. Read a failed check with `ci_logs`. Never re-run checks.
    Stop if the target is ambiguous, closed or merged.
 2. Resolve **Two-provider comparisons** through
    [tstack-orchestration](../tstack-orchestration/SKILL.md). Launch one

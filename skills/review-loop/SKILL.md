@@ -32,7 +32,8 @@ Otherwise stop and ask.
 
 Find the base after `git fetch origin`:
 
-- PR: `gh pr view <n> --json baseRefName,headRefOid` on GitHub. On
+- PR: in T3, `pull_request_read` gives `baseBranch` and `headSha` on both
+  forges. Otherwise `gh pr view <n> --json baseRefName,headRefOid` on GitHub. On
   Bitbucket, `bb-api /repositories/<ws>/<repo>/pullrequests/<n>` gives
   `.destination.branch.name` and `.source.commit.hash` (short; resolve it
   with `git rev-parse`). Check out the branch only if clean. Confirm `HEAD` is the PR head, or ahead only by this

@@ -69,7 +69,7 @@ starting a review. Keep role settings in that skill only.
 Some skills call others. Install the ones they need too:
 
 - `review-loop` and `council` read `tstack-orchestration`.
-- `pr-council` uses `tstack-orchestration`, `leaving-pr-comments` and the watchers from `babysit-pr` outside T3.
+- `pr-council` uses `tstack-orchestration`, `leaving-pr-comments`, and the access rules and watchers from `babysit-pr`.
 - `file-pr` and `babysit-pr` use `review-loop`.
 - `full-send` uses `review-loop`, `file-pr`, and `babysit-pr`.
 - `full-stop` uses `full-send`.

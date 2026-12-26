@@ -8,6 +8,34 @@ description: Monitor a pull request through review and CI. Use when the user ask
 Many repos have AI review bots. They're helpful, even if they are not always
 right.
 
+## PR and pipeline access
+
+In T3 Code, use its PR tools on GitHub and Bitbucket. Outside T3 Code, use `gh`
+on GitHub and `bb-api` on Bitbucket (see the `bitbucket` skill).
+
+| Task | T3 Code tool |
+|---|---|
+| Read a PR, its checks, comments and diff | `pull_request_read` |
+| Read a failed check's or pipeline's log | `ci_logs` |
+| Re-run a failed check or pipeline | `ci_rerun` |
+| Reply to or resolve a review thread | `pull_request_respond` |
+| Review or approve | `pull_request_review` |
+| Wait for changes | `watch_pull_request` |
+
+Except for the watch, which takes any PR URL, these tools look for the PR on the
+forge of the thread's own project. For a PR on the other forge, use `gh` or
+`bb-api`. In a fork, pass `repository`, because T3 Code can default to the
+upstream repo. If a tool fails for another reason, report the error, then use
+`gh` or `bb-api` for that step.
+
+Use `bb-api` on Bitbucket even in T3 Code for what its tools do not cover:
+
+- reading who approved (`.participants`) and the merge checks
+  (`.../pullrequests/<n>/mergeability/checks`),
+- creating a PR with `close_source_branch: true`,
+- merging with a `merge_strategy` such as `squash_fast_forward`,
+- starting a custom pipeline.
+
 ## Waiting
 
 Never write your own watcher, polling loop, or `sleep` loop. Use one watcher
@@ -154,8 +182,9 @@ reply to a Macroscope finding. Its findings cite them.
 
 On Bitbucket, AI reviewers often run as a pipeline step and post through the
 pipeline's account (a summary comment plus inline findings). Reply in the
-finding's thread (`"parent":{"id":<id>}`), then resolve it with
-`bb-api POST .../pullrequests/<n>/comments/<id>/resolve`. Such reviewers may
+finding's thread, then resolve it: `pull_request_respond` in T3 Code, otherwise
+`bb-api` with `"parent":{"id":<id>}`, then
+`bb-api POST .../pullrequests/<n>/comments/<id>/resolve -d '{}'`. Such reviewers may
 run only once per PR; if the repo's instructions name a pipeline that re-runs
 the review, use it after substantial fixes.
 

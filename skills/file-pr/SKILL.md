@@ -10,10 +10,15 @@ diff locally against the base branch (usually `origin/main`) to make sure its
 contents match the goal. When the user's instructions require a review loop
 before a PR, run the `review-loop` skill first and file only after approval.
 
-Find the forge with `git remote get-url origin`. On Bitbucket, use `bb-api`
-(see the `bitbucket` skill): look up an existing PR with
-`pullrequests?q=source.branch.name="<branch>"`, and create one with
-`bb-api POST .../pullrequests` and `close_source_branch: true`.
+Find the forge with `git remote get-url origin`.
+
+- **GitHub:** in T3 Code create the PR with `pull_request_create`, which also
+  links it to the thread. Outside T3 Code use `gh pr create`.
+- **Bitbucket:** use `bb-api` (see the `bitbucket` skill), because T3 Code cannot
+  set `close_source_branch`. Look up an existing PR with
+  `pullrequests?q=source.branch.name="<branch>"`, and create one with
+  `bb-api POST .../pullrequests` and `close_source_branch: true`. In T3 Code,
+  then link it with `link_pull_request`.
 
 PR titles usually become commit messages, so follow the repository's title
 conventions. Look at recently merged PRs and Git history for examples. Prefer a
